@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { load } from 'cheerio';
 import { lookup } from 'mime-types';
 import { bundle } from './scripts/bundle.js';
-import camelcase from 'camelcase';
+import { parseSlides, stringifyAttrMap } from './lib/parse.js';
 
 /** @import { UserConfig } from '@11ty/eleventy' */
 
@@ -121,67 +121,7 @@ export async function slideDecksPlugin(eleventyConfig, options = {}) {
   }
 
   eleventyConfig.addShortcode('transformSingleFileDeck', async function transformSingleFileDeck() {
-    // Parse slides
-    const lines = this.page.rawInput.split("\n");
-    const slides = [];
-    let current = null;
-    let content = '';
-
-    const stringifyAttrMap = attrs => Object.entries(attrs)
-      .map(([k, v]) => `${k}="${v.replace(/^(?:'|")(.*)(?:'|")$/, '$1')}"`).join(" ");
-
-    const parseLineAttrs = line => line
-      .replace(/.*\{(?<attrs>[^}]+)\}.*/, '$<attrs>')
-      .trim()
-      .split(' ')
-      .reduce((acc, x) => {
-        const [key, val] = x.split('=');
-        if (key.startsWith('data-slide')) {
-          acc.slideAttrs.isSlide = true
-          const k = key.replace(/^data-slide-?/, '')
-          if (k) {
-            acc.slideAttrs[camelcase(k)] = val;
-          }
-        } else {
-          acc.tagAttrs[camelcase(key)] = val;
-        }
-        return acc
-      }, { tagAttrs: {}, slideAttrs: {} });
-
-    for (const line of lines) {
-      const isHeading = line.startsWith('#');
-      // A bare `{...data-slide...}` line starts a slide without a heading
-      const isSlideMarker = !isHeading && /^\s*\{[^}]*\bdata-slide\b[^}]*\}\s*$/.test(line);
-      if (isHeading || isSlideMarker) {
-        const { slideAttrs: { isSlide, tagName, ...slideAttrs }, tagAttrs } = parseLineAttrs(line);
-        if (isSlide) {
-          if (current) {
-            slides.push(current);
-          }
-          if (isHeading) {
-            // Extract heading level and title text
-            const headingMatch = line.match(/^(#+)\s+(.+)/);
-            const headingLevel = headingMatch?.[1] || '#';
-            const titleText = headingMatch?.[2]?.replace(/\{[^}]+\}/, '').trim() || '';
-            const attrStr = stringifyAttrMap(tagAttrs)
-            current = { tagName, attrs: slideAttrs, content: `${headingLevel} ${titleText}${attrStr ? ` {${attrStr}}` : ''}\n`, };
-          } else {
-            current = { tagName, attrs: slideAttrs, content: '' };
-          }
-        } else if (current) {
-          current.content += line + "\n";
-        } else {
-          content += line + "\n";
-        }
-      } else if (current) {
-        current.content += line + "\n";
-      } else {
-        content += line + "\n";
-      }
-    }
-
-    if (current)
-      slides.push(current);
+    const { content, slides } = parseSlides(this.page.rawInput);
 
     const rendered = await Promise.all(slides.map(async ({ tagName, attrs, content }) => {
       const { reveal: revealAttr, ...slideAttrs } = attrs;
