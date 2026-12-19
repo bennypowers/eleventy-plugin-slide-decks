@@ -7,7 +7,7 @@
   "module": "decks.js",
   "exports": "./decks.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/"
   },
   "keywords": [
     "eleventy-plugin",
@@ -19,6 +19,7 @@
   "license": "ISC",
   "dependencies": {
     "@shoelace-style/shoelace": "^2.15.1",
+    "camelcase": "^8.0.0",
     "cheerio": "^1.0.0-rc.12",
     "esbuild": "^0.18.11",
     "esbuild-plugin-minify-html-literals": "^2.0.0",
