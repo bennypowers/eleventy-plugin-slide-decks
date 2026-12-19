@@ -130,32 +130,44 @@ export async function slideDecksPlugin(eleventyConfig, options = {}) {
     const stringifyAttrMap = attrs => Object.entries(attrs)
       .map(([k, v]) => `${k}="${v.replace(/^(?:'|")(.*)(?:'|")$/, '$1')}"`).join(" ");
 
+    const parseLineAttrs = line => line
+      .replace(/.*\{(?<attrs>[^}]+)\}.*/, '$<attrs>')
+      .trim()
+      .split(' ')
+      .reduce((acc, x) => {
+        const [key, val] = x.split('=');
+        if (key.startsWith('data-slide')) {
+          acc.slideAttrs.isSlide = true
+          const k = key.replace(/^data-slide-?/, '')
+          if (k) {
+            acc.slideAttrs[camelcase(k)] = val;
+          }
+        } else {
+          acc.tagAttrs[camelcase(key)] = val;
+        }
+        return acc
+      }, { tagAttrs: {}, slideAttrs: {} });
+
     for (const line of lines) {
-      if (line.startsWith('#')) {
-        const { slideAttrs: { isSlide, tagName, ...slideAttrs }, tagAttrs } = line
-          .replace(/.*\{(?<attrs>[^}]+)\}.*/, '$<attrs>')
-          .trim()
-          .split(' ')
-          .reduce((acc, x) => {
-            const [key, val] = x.split('=');
-            if (key.startsWith('data-slide')) {
-              acc.slideAttrs.isSlide = true
-              const k = key.replace(/^data-slide-?/, '')
-              if (k) {
-                acc.slideAttrs[camelcase(k)] = val;
-              }
-            } else {
-              acc.tagAttrs[camelcase(key)] = val;
-            }
-            return acc
-          }, { tagAttrs: {}, slideAttrs: {} });
+      const isHeading = line.startsWith('#');
+      // A bare `{...data-slide...}` line starts a slide without a heading
+      const isSlideMarker = !isHeading && /^\s*\{[^}]*\bdata-slide\b[^}]*\}\s*$/.test(line);
+      if (isHeading || isSlideMarker) {
+        const { slideAttrs: { isSlide, tagName, ...slideAttrs }, tagAttrs } = parseLineAttrs(line);
         if (isSlide) {
           if (current) {
             slides.push(current);
           }
-          const title = line.replace(/\{[^}]+\}/, '').trim();
-          const attrStr = stringifyAttrMap(tagAttrs)
-          current = { tagName, attrs: slideAttrs, content: `# ${title}${attrStr ? ` {${attrStr}}` : ''}\n`, };
+          if (isHeading) {
+            // Extract heading level and title text
+            const headingMatch = line.match(/^(#+)\s+(.+)/);
+            const headingLevel = headingMatch?.[1] || '#';
+            const titleText = headingMatch?.[2]?.replace(/\{[^}]+\}/, '').trim() || '';
+            const attrStr = stringifyAttrMap(tagAttrs)
+            current = { tagName, attrs: slideAttrs, content: `${headingLevel} ${titleText}${attrStr ? ` {${attrStr}}` : ''}\n`, };
+          } else {
+            current = { tagName, attrs: slideAttrs, content: '' };
+          }
         } else if (current) {
           current.content += line + "\n";
         } else {
@@ -172,8 +184,13 @@ export async function slideDecksPlugin(eleventyConfig, options = {}) {
       slides.push(current);
 
     const rendered = await Promise.all(slides.map(async ({ tagName, attrs, content }) => {
-      const attrStr = stringifyAttrMap(attrs)
-      return `<${tagName}${attrStr ? ' ' + attrStr : ''}>${await eleventyConfig.javascript.functions.renderTemplate(content, 'md')}</${tagName}>`;
+      const { reveal: revealAttr, ...slideAttrs } = attrs;
+      const reveal = revealAttr?.replace(/^['"](.*?)['"]$/, '$1');
+      const attrStr = stringifyAttrMap(slideAttrs)
+      const tag = tagName ?? 'slidem-slide';
+      const md = await eleventyConfig.javascript.functions.renderTemplate(content, 'md');
+      const html = reveal ? addRevealAttrs(md, reveal) : md;
+      return `<${tag}${attrStr ? ' ' + attrStr : ''}>${html}</${tag}>`;
     }));
 
     return content + '\n' + rendered.join("\n");
