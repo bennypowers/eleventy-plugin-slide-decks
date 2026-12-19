@@ -66,6 +66,24 @@ test('parseSlides recognizes fences nested in list items', () => {
   assert.match(slides[0].content, /^## Slide\n/);
 });
 
+test('parseSlides recognizes fences nested in doubly-nested list items', () => {
+  const { slides } = parseSlides(
+    '- - ```\n  code\n  ```\n' +
+    '## Slide {data-slide}\nbody\n'
+  );
+  assert.equal(slides.length, 1);
+  assert.match(slides[0].content, /^## Slide\n/);
+});
+
+test('parseSlides ignores list items whose text starts with backticks', () => {
+  const { slides } = parseSlides(
+    '- ``` is a fence character\n' +
+    '## Slide {data-slide}\nbody\n'
+  );
+  assert.equal(slides.length, 1);
+  assert.match(slides[0].content, /^## Slide\n/);
+});
+
 test('parseSlides treats non-marker headings as content', () => {
   const { slides, content } = parseSlides('# Intro\n{data-slide}\nbody\n');
   assert.equal(slides.length, 1);
